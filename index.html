@@ -182,7 +182,7 @@
         </div>
 
         <div id="postsFeed">
-            <div style="text-align: center; padding: 30px; color: #65676b; font-weight: 600;">جاري تحميل المنشورات انتظر قليلاً...</div>
+            <div style="text-align: center; padding: 30px; color: #65676b; font-weight: 600;">جاري تحميل المنشورات الرجاء الانتظار ...</div>
         </div>
     </div>
 
@@ -337,25 +337,7 @@
     </div>
     <div class="admin-lock" onclick="handleLockClick()"></div>
 
-    <!-- Firebase SDKs & Instant Cache Implementation -->
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-        import { getFirestore, collection, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-
-        const firebaseConfig = {
-          apiKey: "AIzaSyAfwzytKpIFi2kXmMbeFtIzznJj5JikKMg",
-          authDomain: "hadeel-ac108.firebaseapp.com",
-          projectId: "hadeel-ac108",
-          storageBucket: "hadeel-ac108.firebasestorage.app",
-          messagingSenderId: "646274510395",
-          appId: "1:646274510395:web:425282d184eea1793d761e",
-          measurementId: "G-PH3LLMXF2F"
-        };
-
-        const app = initializeApp(firebaseConfig);
-        const db = getFirestore(app);
-        window.db = db;
-
+    <script>
         window.history.pushState({ page: "main" }, "", window.location.href);
         window.isAdmin = false;
         window.currentPostIdForComment = null;
@@ -372,120 +354,30 @@
             localStorage.setItem('viewer_device_id', window.currentDeviceId);
         }
 
-        // ==========================================
-        // التحميل والتحسين الفوري (Instant Load Cache)
-        // ==========================================
-        window.accounts = JSON.parse(localStorage.getItem('hadeel_cached_accounts')) || [ { id: 1, name: "Hadeel AL-Shami", avatar: "", isMain: true, isVerified: true, link: "" } ];
-        window.coverImgUrl = localStorage.getItem('hadeel_cached_cover') || "";
-        window.bioText = localStorage.getItem('hadeel_cached_bio') || " .....<br>";
-        window.activeStory = JSON.parse(localStorage.getItem('hadeel_cached_story')) || { mediaUrl: "", mediaType: "", time: Date.now(), viewers: [] };
-        
-        // جلب المنشورات المخزنة محلياً لتظهر فوراً دون أي انتظار
-        let cachedPosts = localStorage.getItem('hadeel_cached_posts');
-        window.posts = cachedPosts ? JSON.parse(cachedPosts) : [];
+        // بيانات التطبيق السحابية الافتراضية (يتم مزامنتها تلقائياً مع Firestore)
+        window.accounts = [{ id: 1, name: "Hadeel AL-Shami", avatar: "", isMain: true, isVerified: true, link: "" }];
+        window.coverImgUrl = "";
+        window.bioText = " .....<br>";
+        window.activeStory = { mediaUrl: "", mediaType: "", time: Date.now(), viewers: [] };
+        window.posts = [];
 
-        // عرض واجهة المستخدم فوراً بالبيانات المخزنة محلياً
-        window.addEventListener('DOMContentLoaded', () => {
-            initUI();
-        });
-
-        // دالة حفظ التحديثات محلياً وسحابياً
-        window.saveDataCloud = async function() {
-            try {
-                localStorage.setItem('hadeel_cached_accounts', JSON.stringify(window.accounts));
-                localStorage.setItem('hadeel_cached_cover', window.coverImgUrl);
-                localStorage.setItem('hadeel_cached_bio', window.bioText);
-                localStorage.setItem('hadeel_cached_story', JSON.stringify(window.activeStory));
-
-                await setDoc(doc(db, "siteData", "mainConfig"), {
-                    accounts: window.accounts,
-                    coverImgUrl: window.coverImgUrl,
-                    bioText: window.bioText,
-                    activeStory: window.activeStory
-                });
-            } catch (error) {
-                console.error("خطأ في حفظ البيانات: ", error);
+        window.saveDataLocal = async function() {
+            if (typeof window.saveDataCloud === 'function') {
+                await window.saveDataCloud();
             }
         };
-
-        window.savePostCloud = async function(postObj) {
-            try {
-                await setDoc(doc(db, "posts", String(postObj.id)), postObj);
-            } catch (error) {
-                console.error("خطأ في حفظ المنشور سحابياً:", error);
-            }
-        };
-
-        window.deletePostCloud = async function(postId) {
-            try {
-                await deleteDoc(doc(db, "posts", String(postId)));
-            } catch (error) {
-                console.error("خطأ في حذف المنشور سحابياً:", error);
-            }
-        };
-
-        // دالة المزامنة وجلب البيانات المحدثة من فايربيز في الخلفية (initCloudSync)
-        async function initCloudSync() {
-            try {
-                // 1. جلب إعدادات الصفحة العامة في الخلفية
-                const configDoc = await getDoc(doc(db, "siteData", "mainConfig"));
-                if (configDoc.exists()) {
-                    let data = configDoc.data();
-                    if (data.accounts) window.accounts = data.accounts;
-                    if (data.coverImgUrl !== undefined) window.coverImgUrl = data.coverImgUrl;
-                    if (data.bioText !== undefined) window.bioText = data.bioText;
-                    if (data.activeStory) window.activeStory = data.activeStory;
-                    
-                    // تحديث الكاش المحلي
-                    localStorage.setItem('hadeel_cached_accounts', JSON.stringify(window.accounts));
-                    localStorage.setItem('hadeel_cached_cover', window.coverImgUrl);
-                    localStorage.setItem('hadeel_cached_bio', window.bioText);
-                    localStorage.setItem('hadeel_cached_story', JSON.stringify(window.activeStory));
-                }
-
-                // 2. الاستماع اللحظي للمنشورات من السحابة وتحديثها فورا وتخزينها محلياً
-                onSnapshot(collection(db, "posts"), (snapshot) => {
-                    let loadedPosts = [];
-                    snapshot.forEach((docItem) => {
-                        loadedPosts.push(docItem.data());
-                    });
-                    loadedPosts.sort((a, b) => b.id - a.id);
-                    window.posts = loadedPosts;
-                    
-                    // حفظ المنشورات محلياً للزيارة القادمة
-                    localStorage.setItem('hadeel_cached_posts', JSON.stringify(loadedPosts));
-                    initUI();
-                });
-
-                onSnapshot(doc(db, "siteData", "mainConfig"), (docSnap) => {
-                    if (docSnap.exists()) {
-                        let data = docSnap.data();
-                        if (data.accounts) window.accounts = data.accounts;
-                        if (data.coverImgUrl !== undefined) window.coverImgUrl = data.coverImgUrl;
-                        if (data.bioText !== undefined) window.bioText = data.bioText;
-                        if (data.activeStory) window.activeStory = data.activeStory;
-                        
-                        localStorage.setItem('hadeel_cached_accounts', JSON.stringify(window.accounts));
-                        localStorage.setItem('hadeel_cached_cover', window.coverImgUrl);
-                        localStorage.setItem('hadeel_cached_bio', window.bioText);
-                        localStorage.setItem('hadeel_cached_story', JSON.stringify(window.activeStory));
-                        initUI();
-                    }
-                });
-
-            } catch (e) {
-                console.error("فشل الاتصال السحابي، يتم الاعتماد على الكاش المحلي:", e);
-            }
-        }
 
         window.initUI = function() {
             updateCoverDisplay();
             updateMainProfileVerificationDisplay();
             updateMainProfileNameDisplay();
             let bioEl = document.getElementById('bioTextContainer');
-            if(bioEl) bioEl.innerHTML = window.bioText;
+            if (bioEl) bioEl.innerHTML = window.bioText;
             updateStoryUI();
             renderFeed();
+            if (window.currentPostIdForComment && document.getElementById('commentsModal').style.display === 'flex') {
+                openComments(window.currentPostIdForComment);
+            }
         }
 
         window.getTimeAgo = function(timestamp) {
@@ -536,7 +428,7 @@
             }
         }
 
-        window.compressImage = function(file, maxWidth = 800, maxHeight = 800, quality = 0.75) {
+        window.compressImage = function(file, maxWidth = 800, maxHeight = 800, quality = 0.72) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.readAsDataURL(file);
@@ -565,10 +457,13 @@
         }
 
         window.compressVideo = function(file) {
-            return new Promise((resolve) => {
+            return new Promise((resolve, reject) => {
+                if (file.size > 650 * 1024) {
+                    alert("تنبيه: حجم الفيديو كبير لقاعدة البيانات السحابية Firestore (الحد الأقصى للمستند 1MB). يُنصح بمقطع فيديو قصير أو ضغطه أولاً.");
+                }
                 const reader = new FileReader();
                 reader.onload = function(e) { resolve(e.target.result); };
-                reader.onerror = function() { resolve(""); };
+                reader.onerror = function(err) { reject(err); };
                 reader.readAsDataURL(file);
             });
         }
@@ -669,7 +564,7 @@
             }
         }
 
-        window.handleBioClick = async function() {
+        window.handleBioClick = function() {
             if (!window.isAdmin) return;
             let bioEl = document.getElementById('bioTextContainer');
             let currentBio = window.bioText.replace(/<br\s*[\/]?>/gi, "\n");
@@ -677,8 +572,8 @@
             if (newBio !== null) {
                 window.bioText = newBio.trim().replace(/\n/g, "<br>");
                 bioEl.innerHTML = window.bioText;
-                await window.saveDataCloud();
-                alert("تم تحديث الوصف بنجاح في السحابة.");
+                saveDataLocal();
+                alert("تم تحديث الوصف بنجاح على السحابة.");
             }
         }
 
@@ -690,11 +585,11 @@
                     let mainAcc = window.accounts.find(a => a.isMain);
                     if (mainAcc) {
                         mainAcc.avatar = compressedUrl;
-                        await window.saveDataCloud();
+                        await saveDataLocal();
                     }
                     updateAvatarDisplay('avatarImg', 'avatarPlaceholderIcon', compressedUrl);
                     renderFeed();
-                    alert("تم ضغط وتحديث صورة الصفحة وحفظها سحابياً!");
+                    alert("تم ضغط وتحديث صورة الصفحة وحفظها على السحابة!");
                 } catch(err) {
                     alert("حدث خطأ أثناء تحميل وضغط الصورة.");
                 }
@@ -711,10 +606,10 @@
                     if (acc) {
                         acc.avatar = compressedUrl;
                         if (acc.isMain) updateAvatarDisplay('avatarImg', 'avatarPlaceholderIcon', compressedUrl);
-                        await window.saveDataCloud();
+                        await saveDataLocal();
                     }
                     renderFeed();
-                    alert("تم ضغط وتحديث صورة الحساب بنجاح سحابياً!");
+                    alert("تم ضغط وتحديث صورة الحساب وحفظها على السحابة!");
                     window.targetAccountIdForAvatar = null;
                 } catch(err) {
                     alert("حدث خطأ أثناء تحميل وضغط الصورة.");
@@ -734,11 +629,10 @@
                     let newName = prompt("أدخل الاسم الجديد:", acc.name);
                     if (newName !== null && newName.trim() !== "") {
                         acc.name = newName.trim();
-                        window.saveDataCloud().then(() => {
-                            if (acc.isMain) updateMainProfileNameDisplay();
-                            renderFeed();
-                            alert("تم تحديث الاسم بنجاح سحابياً.");
-                        });
+                        saveDataLocal();
+                        if (acc.isMain) updateMainProfileNameDisplay();
+                        renderFeed();
+                        alert("تم تحديث الاسم بنجاح على السحابة.");
                     }
                 }
             }
@@ -749,7 +643,7 @@
             const file = e.target.files[0];
             if (file) {
                 try {
-                    let base64Url = file.type.startsWith('video') ? await compressVideo(file) : await compressImage(file, 600, 600, 0.7);
+                    let base64Url = file.type.startsWith('video') ? await compressVideo(file) : await compressImage(file, 500, 500, 0.65);
                     window.commentTempFile = { url: base64Url, type: file.type.startsWith('video') ? 'video' : 'image' };
                     let previewEl = document.getElementById('commentFilePreview');
                     if (previewEl) previewEl.innerText = "تم إرفاق الملف وضغطه بنجاح";
@@ -763,12 +657,12 @@
             const file = e.target.files[0];
             if (file) {
                 try {
-                    let base64Url = file.type.startsWith('video') ? await compressVideo(file) : await compressImage(file, 700, 1000, 0.75);
+                    let base64Url = file.type.startsWith('video') ? await compressVideo(file) : await compressImage(file, 650, 900, 0.7);
                     let type = file.type.startsWith('video') ? 'video' : 'image';
                     window.activeStory = { mediaUrl: base64Url, mediaType: type, time: Date.now(), viewers: [] };
                     updateStoryUI();
-                    await window.saveDataCloud();
-                    alert("تم نشر القصة بنجاح في السحابة!");
+                    await saveDataLocal();
+                    alert("تم نشر القصة بنجاح على السحابة!");
                 } catch(err) {
                     alert("حدث خطأ أثناء رفع القصة.");
                 }
@@ -802,8 +696,8 @@
             if (confirm("هل أنت متأكد من إزالة القصة الحالية؟")) {
                 window.activeStory = { mediaUrl: "", mediaType: "", time: Date.now(), viewers: [] };
                 updateStoryUI();
-                await window.saveDataCloud();
-                alert("تمت إزالة القصة بنجاح سحابياً.");
+                await saveDataLocal();
+                alert("تمت إزالة القصة بنجاح من السحابة.");
             }
         }
 
@@ -813,7 +707,7 @@
                 let existingViewer = window.activeStory.viewers.find(v => v.deviceId === window.currentDeviceId);
                 if (!existingViewer) {
                     window.activeStory.viewers.push({ deviceId: window.currentDeviceId, name: window.isAdmin ? "الأدمن (أنت)" : "زائر (" + window.currentDeviceId.substring(0, 8) + ")", time: Date.now(), avatar: "" });
-                    await window.saveDataCloud();
+                    await saveDataLocal();
                 }
                 let imgEl = document.getElementById('storyMediaImg');
                 let vidEl = document.getElementById('storyMediaVid');
@@ -958,7 +852,7 @@
                 let existingViewer = post.viewers.find(v => v.deviceId === window.currentDeviceId);
                 if (!existingViewer) {
                     post.viewers.push({ deviceId: window.currentDeviceId, name: window.isAdmin ? "الأدمن (أنت)" : "زائر (" + window.currentDeviceId.substring(0, 8) + ")", time: Date.now(), avatar: "" });
-                    await window.savePostCloud(post);
+                    await saveDataLocal();
                 }
             }
             let author = window.accounts.find(a => a.id === authorId) || window.accounts[0];
@@ -1007,7 +901,7 @@
                 document.getElementById('adminControls').style.display = 'flex';
                 document.getElementById('settingsGearBtn').style.display = 'block';
                 renderFeed();
-                alert("مرحباً بك يا أدمن، تم تفعيل كامل الصلاحيات السحابية.");
+                alert("مرحباً بك يا أدمن، تم تفعيل كامل الصلاحيات.");
             } else if (pass !== null) {
                 alert("كلمة المرور غير صحيحة!");
             }
@@ -1022,8 +916,8 @@
                     let newId = Date.now();
                     let verifiedConfirm = confirm("هل تريد توثيق هذا الحساب بعلامة التوثيق الزرقاء؟");
                     window.accounts.push({ id: newId, name: name.trim(), avatar: "", isMain: false, isVerified: verifiedConfirm });
-                    await window.saveDataCloud();
-                    alert("تم إضافة الحساب بنجاح سحابياً.");
+                    await saveDataLocal();
+                    alert("تم إضافة الحساب بنجاح على السحابة.");
                 }
             } else if (choice === "2") {
                 let accNum = prompt(`اختر رقم الحساب لتعديل اسمه:\n` + window.accounts.map((acc, i) => `${i + 1}: ${acc.name}`).join('\n'));
@@ -1032,10 +926,10 @@
                     let newName = prompt(`أدخل الاسم الجديد لـ (${window.accounts[idx].name}):`, window.accounts[idx].name);
                     if (newName !== null && newName.trim() !== "") {
                         window.accounts[idx].name = newName.trim();
-                        await window.saveDataCloud();
+                        await saveDataLocal();
                         if (window.accounts[idx].isMain) updateMainProfileNameDisplay();
                         renderFeed();
-                        alert("تم تغيير اسم الحساب بنجاح سحابياً!");
+                        alert("تم تغيير اسم الحساب بنجاح على السحابة!");
                     }
                 }
             } else if (choice === "3") {
@@ -1050,24 +944,23 @@
                 let idx = parseInt(accNum) - 1;
                 if (!isNaN(idx) && window.accounts[idx]) {
                     window.accounts[idx].isVerified = !window.accounts[idx].isVerified;
-                    await window.saveDataCloud();
+                    await saveDataLocal();
                     updateMainProfileVerificationDisplay();
                     renderFeed();
-                    alert("تم تغيير حالة التوثيق بنجاح سحابياً.");
+                    alert("تم تغيير حالة التوثيق بنجاح على السحابة.");
                 }
             }
         }
 
-        window.handleCoverClick = function() {
+        window.handleCoverClick = async function() {
             if (!window.isAdmin) return;
             let choice = prompt("صورة الغلاف:\n1. تعديل (اختيار صورة جديدة)\n2. إزالة الغلاف");
             if (choice === "1") document.getElementById('coverFilePicker').click();
             else if (choice === "2") {
                 window.coverImgUrl = "";
-                window.saveDataCloud().then(() => {
-                    updateCoverDisplay();
-                    alert("تمت إزالة الغلاف بنجاح سحابياً!");
-                });
+                updateCoverDisplay();
+                await saveDataLocal();
+                alert("تمت إزالة الغلاف بنجاح من السحابة!");
             }
         }
 
@@ -1075,10 +968,10 @@
             const file = e.target.files[0];
             if (file) {
                 try {
-                    window.coverImgUrl = await compressImage(file, 900, 450, 0.75);
+                    window.coverImgUrl = await compressImage(file, 800, 400, 0.7);
                     updateCoverDisplay();
-                    await window.saveDataCloud();
-                    alert("تم تحديث غلاف الصفحة بنجاح سحابياً!");
+                    await saveDataLocal();
+                    alert("تم تحديث غلاف الصفحة بنجاح على السحابة!");
                 } catch(err) {
                     alert("حدث خطأ أثناء رفع صورة الغلاف.");
                 }
@@ -1092,17 +985,20 @@
 
         window.deletePost = async function(id) {
             if(confirm("هل أنت متأكد من حذف هذا المنشور؟")) {
-                await window.deletePostCloud(id);
-                alert("تم حذف المنشور بنجاح سحابياً.");
+                window.posts = window.posts.filter(p => String(p.id) !== String(id));
+                await saveDataLocal();
+                renderFeed();
+                alert("تم حذف المنشور بنجاح من السحابة.");
             }
         }
 
-        window.movePost = function(index, direction) {
+        window.movePost = async function(index, direction) {
             let newIndex = index + direction;
             if (newIndex < 0 || newIndex >= window.posts.length) return;
             let temp = window.posts[index];
             window.posts[index] = window.posts[newIndex];
             window.posts[newIndex] = temp;
+            await saveDataLocal();
             renderFeed();
         }
 
@@ -1115,7 +1011,7 @@
                     let newText = prompt("تعديل نص التعليق:", post.comments[commentIndex].text);
                     if (newText !== null) {
                         post.comments[commentIndex].text = newText.trim();
-                        await window.savePostCloud(post);
+                        await saveDataLocal();
                         openComments(postId);
                         renderFeed();
                     }
@@ -1123,7 +1019,7 @@
                     let customVal = prompt("أدخل نص الوقت المخصص:", "منذ دقيقة");
                     if (customVal !== null) {
                         post.comments[commentIndex].time = customVal.trim();
-                        await window.savePostCloud(post);
+                        await saveDataLocal();
                         openComments(postId);
                         alert("تم تحديث الوقت بنجاح.");
                     }
@@ -1140,7 +1036,7 @@
                     let newText = prompt("تعديل نص الرد:", post.comments[commentIndex].replies[replyIndex].text);
                     if (newText !== null) {
                         post.comments[commentIndex].replies[replyIndex].text = newText.trim();
-                        await window.savePostCloud(post);
+                        await saveDataLocal();
                         openComments(postId);
                         renderFeed();
                     }
@@ -1148,7 +1044,7 @@
                     let customVal = prompt("أدخل نص الوقت المخصص للرد:", "منذ دقيقة");
                     if (customVal !== null) {
                         post.comments[commentIndex].replies[replyIndex].time = customVal.trim();
-                        await window.savePostCloud(post);
+                        await saveDataLocal();
                         openComments(postId);
                         alert("تم تحديث الوقت بنجاح.");
                     }
@@ -1162,7 +1058,7 @@
                 if (post) {
                     post.comments.splice(commentIndex, 1);
                     updateCommentsCount(post);
-                    await window.savePostCloud(post);
+                    await saveDataLocal();
                     openComments(postId);
                     renderFeed();
                 }
@@ -1175,7 +1071,7 @@
                 if (post && post.comments[commentIndex] && post.comments[commentIndex].replies) {
                     post.comments[commentIndex].replies.splice(replyIndex, 1);
                     updateCommentsCount(post);
-                    await window.savePostCloud(post);
+                    await saveDataLocal();
                     openComments(postId);
                     renderFeed();
                 }
@@ -1196,7 +1092,7 @@
             let reactionMap = { "1": "👍 إعجاب", "2": "❤️ قلب", "3": "😍 أحببته", "4": "😢 أحزنني", "5": "😮 واو", "6": "" };
             if (reactionMap[choice] !== undefined) {
                 post.comments[commentIndex].reaction = reactionMap[choice];
-                await window.savePostCloud(post);
+                await saveDataLocal();
                 openComments(postId);
             }
         }
@@ -1209,7 +1105,7 @@
             let reactionMap = { "1": "👍 إعجاب", "2": "❤️ قلب", "3": "😍 أحببته", "4": "😢 أحزنني", "5": "😮 واو", "6": "" };
             if (reactionMap[choice] !== undefined) {
                 post.comments[commentIndex].replies[replyIndex].reaction = reactionMap[choice];
-                await window.savePostCloud(post);
+                await saveDataLocal();
                 openComments(postId);
             }
         }
@@ -1303,7 +1199,7 @@
         window.renderFeed = function() {
             let feed = document.getElementById('postsFeed');
             if (!window.posts || window.posts.length === 0) {
-                feed.innerHTML = `<div style="text-align: center; padding: 30px; color: #65676b; font-weight: 600;">جاري تحميل المنشورات انتظر قليلاً...</div>`;
+                feed.innerHTML = `<div style="text-align: center; padding: 30px; color: #65676b; font-weight: 600;">لا توجد منشورات حالياً.</div>`;
                 return;
             }
             let filteredPosts = window.posts.filter(p => {
@@ -1470,7 +1366,7 @@
                 for (let i = 0; i < files.length; i++) {
                     let file = files[i];
                     try {
-                        let base64Url = file.type.startsWith('video') ? await compressVideo(file) : await compressImage(file, 900, 900, 0.75);
+                        let base64Url = file.type.startsWith('video') ? await compressVideo(file) : await compressImage(file, 750, 750, 0.7);
                         window.tempFiles.push({ url: base64Url, type: file.type.startsWith('video') ? 'video' : 'image' });
                     } catch(err) {
                         console.error(err);
@@ -1505,9 +1401,9 @@
                     post.isLocked = isLocked;
                     post.authorId = authorId;
                     post.mediaFiles = [...window.tempFiles];
-                    await window.savePostCloud(post);
                 }
-                alert("تم تحديث المنشور بنجاح سحابياً.");
+                await saveDataLocal();
+                alert("تم تحديث المنشور بنجاح على السحابة.");
             } else {
                 let newPost = {
                     id: Date.now(),
@@ -1522,8 +1418,9 @@
                     viewers: [],
                     comments: []
                 };
-                await window.savePostCloud(newPost);
-                alert("تم النشر بنجاح في السحابة!");
+                window.posts.unshift(newPost);
+                await saveDataLocal();
+                alert("تم النشر بنجاح على السحابة!");
             }
             window.tempFiles = [];
             document.getElementById('filePreview').innerText = "";
@@ -1688,15 +1585,80 @@
                 post.comments.push(commentObj);
             }
             updateCommentsCount(post);
-            await window.savePostCloud(post);
+            await saveDataLocal();
             window.commentTempFile = { url: "", type: "none" };
             inputEl.value = "";
             openComments(postId);
             renderFeed();
         }
+    </script>
 
-        // تشغيل الاتصال السحابي في الخلفية بعد عرض الصفحة فوراً
-        initCloudSync();
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+        import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-analytics.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyA__BzJucuqGyuiuQSoJa46V7SWOjwOCP8",
+            authDomain: "hadeel-43fba.firebaseapp.com",
+            projectId: "hadeel-43fba",
+            storageBucket: "hadeel-43fba.firebasestorage.app",
+            messagingSenderId: "659828298550",
+            appId: "1:659828298550:web:1a85e8a50d93dadec5d997",
+            measurementId: "G-LLM0JJSP22"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        try { getAnalytics(app); } catch (e) {}
+
+        const db = getFirestore(app);
+        const profileDocRef = doc(db, "hadeel_profile", "main_state");
+
+        // حفظ كامل حالة الصفحة والمنشورات على السحابة
+        window.saveDataCloud = async function() {
+            try {
+                await setDoc(profileDocRef, {
+                    accounts: window.accounts || [],
+                    coverImgUrl: window.coverImgUrl || "",
+                    bioText: window.bioText || "",
+                    activeStory: window.activeStory || { mediaUrl: "", mediaType: "", time: Date.now(), viewers: [] },
+                    posts: window.posts || [],
+                    updatedAt: Date.now()
+                });
+            } catch (error) {
+                console.error("خطأ في الحفظ السحابي Firestore:", error);
+                alert("تعذر الحفظ على السحابة! تأكد من حجم الملفات المرفقة (أقل من 1MB للمستند) ومن صلاحيات Firestore.");
+            }
+        };
+
+        // الاستماع الفوري لأي تغييرات سحابية وتحديث الواجهة تلقائياً
+        onSnapshot(profileDocRef, (docSnap) => {
+            if (docSnap.exists()) {
+                const data = docSnap.data();
+                if (Array.isArray(data.accounts) && data.accounts.length > 0) {
+                    window.accounts = data.accounts;
+                }
+                if (typeof data.coverImgUrl === "string") {
+                    window.coverImgUrl = data.coverImgUrl;
+                }
+                if (typeof data.bioText === "string") {
+                    window.bioText = data.bioText;
+                }
+                if (data.activeStory && typeof data.activeStory === "object") {
+                    window.activeStory = data.activeStory;
+                }
+                if (Array.isArray(data.posts)) {
+                    window.posts = data.posts;
+                }
+                window.initUI();
+            } else {
+                // إنشاء الوثيقة السحابية لأول مرة بالقيم الافتراضية
+                window.saveDataCloud().then(() => window.initUI());
+            }
+        }, (error) => {
+            console.error("خطأ في الاتصال بـ Firestore:", error);
+            window.initUI();
+        });
     </script>
 </body>
 </html>
