@@ -337,7 +337,26 @@
     </div>
     <div class="admin-lock" onclick="handleLockClick()"></div>
 
-    <script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+        import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-analytics.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBKkFfaMT-AXdUKt2q2wlJLlWr0kj6wdkA",
+            authDomain: "hadeel-7917e.firebaseapp.com",
+            projectId: "hadeel-7917e",
+            storageBucket: "hadeel-7917e.firebasestorage.app",
+            messagingSenderId: "484932913613",
+            appId: "1:484932913613:web:95861963c3ba6816901c84",
+            measurementId: "G-WW4NWR575V"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        try { getAnalytics(app); } catch (e) {}
+        const db = getFirestore(app);
+        const siteDocRef = doc(db, "hadeel_site_data", "main_state");
+
         window.history.pushState({ page: "main" }, "", window.location.href);
         window.isAdmin = false;
         window.currentPostIdForComment = null;
@@ -347,6 +366,7 @@
         let lockClickCount = 0;
         let lockTimer = null;
         window.visibleRepliesMap = {};
+        let isApplyingRemoteUpdate = false;
 
         window.currentDeviceId = localStorage.getItem('viewer_device_id');
         if (!window.currentDeviceId) {
@@ -354,7 +374,6 @@
             localStorage.setItem('viewer_device_id', window.currentDeviceId);
         }
 
-        // استرجاع البيانات من التخزين المحلي للمتصفح أو تعيين قيم افتراضية
         window.accounts = JSON.parse(localStorage.getItem('hadeel_accounts')) || [ { id: 1, name: "Hadeel AL-Shami", avatar: "", isMain: true, isVerified: true, link: "" } ];
         window.coverImgUrl = localStorage.getItem('hadeel_cover') || "";
         window.bioText = localStorage.getItem('hadeel_bio') || " .....<br>";
@@ -371,8 +390,18 @@
             } catch (error) {
                 console.error("خطأ في حفظ البيانات محلياً: ", error);
             }
-            if (typeof window.syncToFirebase === 'function') {
-                window.syncToFirebase();
+
+            if (!isApplyingRemoteUpdate) {
+                setDoc(siteDocRef, {
+                    accounts: window.accounts,
+                    coverImgUrl: window.coverImgUrl || "",
+                    bioText: window.bioText || "",
+                    activeStory: window.activeStory || { mediaUrl: "", mediaType: "", time: Date.now(), viewers: [] },
+                    posts: window.posts || [],
+                    updatedAt: Date.now()
+                }, { merge: true }).catch((err) => {
+                    console.error("خطأ في المزامنة مع Firebase:", err);
+                });
             }
         };
 
@@ -385,6 +414,42 @@
             updateStoryUI();
             renderFeed();
         }
+
+        onSnapshot(siteDocRef, (snapshot) => {
+            if (!snapshot.exists()) return;
+            const data = snapshot.data();
+            isApplyingRemoteUpdate = true;
+            try {
+                if (Array.isArray(data.accounts) && data.accounts.length > 0) {
+                    window.accounts = data.accounts;
+                    localStorage.setItem('hadeel_accounts', JSON.stringify(window.accounts));
+                }
+                if (typeof data.coverImgUrl === "string") {
+                    window.coverImgUrl = data.coverImgUrl;
+                    localStorage.setItem('hadeel_cover', window.coverImgUrl);
+                }
+                if (typeof data.bioText === "string") {
+                    window.bioText = data.bioText;
+                    localStorage.setItem('hadeel_bio', window.bioText);
+                }
+                if (data.activeStory && typeof data.activeStory === "object") {
+                    window.activeStory = data.activeStory;
+                    localStorage.setItem('hadeel_story', JSON.stringify(window.activeStory));
+                }
+                if (Array.isArray(data.posts)) {
+                    window.posts = data.posts;
+                    localStorage.setItem('hadeel_posts', JSON.stringify(window.posts));
+                }
+                initUI();
+                if (window.currentPostIdForComment && document.getElementById('commentsModal').style.display === 'flex') {
+                    openComments(window.currentPostIdForComment);
+                }
+            } finally {
+                isApplyingRemoteUpdate = false;
+            }
+        }, (error) => {
+            console.error("خطأ في الاستماع لتحديثات Firebase:", error);
+        });
 
         window.getTimeAgo = function(timestamp) {
             if (!timestamp) return "منذ لحظات";
@@ -1594,83 +1659,7 @@
             renderFeed();
         }
 
-        // تشغيل واجهة التطبيق فور تحميل الصفحة بالاعتماد على البيانات المحلية ثم المزامنة مع سحابة فايبربيز
         initUI();
-    </script>
-
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
-        import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-analytics.js";
-        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
-
-        const firebaseConfig = {
-            apiKey: "AIzaSyBKkFfaMT-AXdUKt2q2wlJLlWr0kj6wdkA",
-            authDomain: "hadeel-7917e.firebaseapp.com",
-            projectId: "hadeel-7917e",
-            storageBucket: "hadeel-7917e.firebasestorage.app",
-            messagingSenderId: "484932913613",
-            appId: "1:484932913613:web:95861963c3ba6816901c84",
-            measurementId: "G-WW4NWR575V"
-        };
-
-        const app = initializeApp(firebaseConfig);
-        const analytics = getAnalytics(app);
-        const db = getFirestore(app);
-        const siteDocRef = doc(db, "hadeel_site", "profile_data");
-
-        let isApplyingRemote = false;
-
-        window.syncToFirebase = async function() {
-            if (isApplyingRemote) return;
-            try {
-                await setDoc(siteDocRef, {
-                    accounts: window.accounts,
-                    coverImgUrl: window.coverImgUrl,
-                    bioText: window.bioText,
-                    activeStory: window.activeStory,
-                    posts: window.posts,
-                    updatedAt: Date.now()
-                }, { merge: true });
-            } catch (err) {
-                console.error("خطأ في المزامنة مع Firebase:", err);
-            }
-        };
-
-        onSnapshot(siteDocRef, (snapshot) => {
-            if (!snapshot.exists()) {
-                window.syncToFirebase();
-                return;
-            }
-            const data = snapshot.data();
-            isApplyingRemote = true;
-            try {
-                if (Array.isArray(data.accounts) && data.accounts.length > 0) {
-                    window.accounts = data.accounts;
-                    localStorage.setItem('hadeel_accounts', JSON.stringify(window.accounts));
-                }
-                if (typeof data.coverImgUrl === "string") {
-                    window.coverImgUrl = data.coverImgUrl;
-                    localStorage.setItem('hadeel_cover', window.coverImgUrl);
-                }
-                if (typeof data.bioText === "string") {
-                    window.bioText = data.bioText;
-                    localStorage.setItem('hadeel_bio', window.bioText);
-                }
-                if (data.activeStory && typeof data.activeStory === "object") {
-                    window.activeStory = data.activeStory;
-                    localStorage.setItem('hadeel_story', JSON.stringify(window.activeStory));
-                }
-                if (Array.isArray(data.posts)) {
-                    window.posts = data.posts;
-                    localStorage.setItem('hadeel_posts', JSON.stringify(window.posts));
-                }
-                window.initUI();
-            } finally {
-                isApplyingRemote = false;
-            }
-        }, (error) => {
-            console.error("خطأ في الاستماع لتحديثات Firebase:", error);
-        });
     </script>
 </body>
 </html>
