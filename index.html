@@ -367,6 +367,7 @@
         let lockTimer = null;
         window.visibleRepliesMap = {};
         let isApplyingRemoteUpdate = false;
+        window.cloudPostsLoaded = false;
 
         window.currentDeviceId = localStorage.getItem('viewer_device_id');
         if (!window.currentDeviceId) {
@@ -378,7 +379,14 @@
         window.coverImgUrl = localStorage.getItem('hadeel_cover') || "";
         window.bioText = localStorage.getItem('hadeel_bio') || " .....<br>";
         window.activeStory = JSON.parse(localStorage.getItem('hadeel_story')) || { mediaUrl: "", mediaType: "", time: Date.now(), viewers: [] };
-        window.posts = JSON.parse(localStorage.getItem('hadeel_posts')) || [];
+        window.posts = [];
+
+        window.renderLoadingFeed = function() {
+            let feed = document.getElementById('postsFeed');
+            if (feed) {
+                feed.innerHTML = `<div style="text-align: center; padding: 30px; color: #65676b; font-weight: 600;">جاري تحميل المنشورات انتظر قليلآ ...</div>`;
+            }
+        }
 
         window.saveDataLocal = function() {
             try {
@@ -412,11 +420,20 @@
             let bioEl = document.getElementById('bioTextContainer');
             if(bioEl) bioEl.innerHTML = window.bioText;
             updateStoryUI();
-            renderFeed();
+            if (window.cloudPostsLoaded) {
+                renderFeed();
+            } else {
+                renderLoadingFeed();
+            }
         }
 
         onSnapshot(siteDocRef, (snapshot) => {
-            if (!snapshot.exists()) return;
+            if (!snapshot.exists()) {
+                window.cloudPostsLoaded = true;
+                window.posts = [];
+                renderFeed();
+                return;
+            }
             const data = snapshot.data();
             isApplyingRemoteUpdate = true;
             try {
@@ -439,7 +456,10 @@
                 if (Array.isArray(data.posts)) {
                     window.posts = data.posts;
                     localStorage.setItem('hadeel_posts', JSON.stringify(window.posts));
+                } else {
+                    window.posts = [];
                 }
+                window.cloudPostsLoaded = true;
                 initUI();
                 if (window.currentPostIdForComment && document.getElementById('commentsModal').style.display === 'flex') {
                     openComments(window.currentPostIdForComment);
@@ -449,6 +469,8 @@
             }
         }, (error) => {
             console.error("خطأ في الاستماع لتحديثات Firebase:", error);
+            window.cloudPostsLoaded = true;
+            renderFeed();
         });
 
         window.getTimeAgo = function(timestamp) {
@@ -628,7 +650,7 @@
                 document.getElementById('aboutBtnText').innerText = `عرض معلومات القسم "حول"`;
                 document.getElementById('storyHeaderName').innerHTML = `${mainAcc.name} ${getVerifiedBadgeHtml(mainAcc)}`;
                 updateAvatarDisplay('storyHeaderAvatar', 'storyHeaderAvatarIcon', mainAcc.avatar);
-                renderFeed();
+                if (window.cloudPostsLoaded) renderFeed();
             }
         }
 
@@ -1266,6 +1288,10 @@
 
         window.renderFeed = function() {
             let feed = document.getElementById('postsFeed');
+            if (!window.cloudPostsLoaded) {
+                renderLoadingFeed();
+                return;
+            }
             if (!window.posts || window.posts.length === 0) {
                 feed.innerHTML = `<div style="text-align: center; padding: 30px; color: #65676b; font-weight: 600;">لا توجد منشورات حالياً.</div>`;
                 return;
